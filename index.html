@@ -3903,7 +3903,7 @@ setInterval(updateQuantTerminal,2000);
  const history=[];const DEFAULT_JARVIS_ENDPOINT='https://crystal-ball-jarvis.crystal-jarvis.workers.dev/api/jarvis';let endpoint=store.get('jarvis_endpoint',DEFAULT_JARVIS_ENDPOINT)||DEFAULT_JARVIS_ENDPOINT,activeRecognition=null;const endpointInput=$j('jvEndpoint'),connection=$j('jvConnection');
  endpointInput.value=endpoint;
  store.set('jarvis_endpoint',endpoint);
- endpointInput.addEventListener('change',()=>{const v=endpointInput.value.trim();if(v){store.set('jarvis_endpoint',v);}});
+ endpointInput.addEventListener('change',()=>{const v=endpointInput.value.trim();if(v){endpoint=v;store.set('jarvis_endpoint',v);connection.textContent='Nouvelle adresse enregistrée · tester la connexion.';}});
  if(endpoint){connection.textContent='Adresse du Worker mémorisée · test de connexion à effectuer.';}
  const remoteAsk=async q=>{const m=market();const snapshot={price:m.p,regime:m.bias,wavetrend:m.wt,rsi:m.rsi,source:$('homeQtSource')?.textContent||$('qtSource')?.textContent||'non précisée',forecast:document.querySelector('#probabilityPanel')?.innerText?.slice(0,1800)||'non disponible',buyRadar:document.querySelector('.ck-dynamic-radar')?.innerText?.slice(0,1400)||'non disponible',activeModule:curTab,capturedAt:new Date().toISOString()};
   const payload={message:q,history:history.slice(-12),market:snapshot,locale:'fr-FR'};
@@ -3965,7 +3965,7 @@ setInterval(updateQuantTerminal,2000);
   e.preventDefault();e.stopImmediatePropagation();stopWakeWord();
   if(rtc){stopRealtime();$j('jvStatus').textContent='Session vocale terminée.';return;}
   $j('jvStatus').textContent='Clic micro détecté · demande d’accès au microphone…';
-  startRealtime().catch(err=>{voiceStarting=false;stopRealtime();$j('jvStatus').textContent='Voix indisponible : '+String(err.message||err);});
+  startRealtime().catch(err=>{voiceStarting=false;stopRealtime(false);const reason=String(err.message||err);$j('jvStatus').textContent='Connexion vocale échouée : '+reason;$j('jvBrain').textContent='Connexion échouée';$j('jvEngineState').textContent='ERREUR CONNEXION';connection.textContent='Vérifier le Worker et sa route /api/session · '+reason;});
  },true);
  // Un seul gestionnaire micro : le listener document en capture ci-dessus évite le double démarrage WebRTC sur iOS.
  $j('jvStop').addEventListener('click',()=>{stopWakeWord();if(activeRecognition){try{activeRecognition.stop();}catch(e){}activeRecognition=null;}stopRealtime();if('speechSynthesis'in window)window.speechSynthesis.cancel();core.classList.remove('speaking','listening');$j('jvStatus').textContent='Voix et mot-clé désactivés.';});
