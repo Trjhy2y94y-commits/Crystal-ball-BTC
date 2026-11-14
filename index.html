@@ -1842,10 +1842,10 @@ function demo(t){ /* série simulée, uniquement si l'API est injoignable */
 }
 async function load(keep){
   $('src').textContent='…';
-  let res;try{res=await loadLive(tf);isDemo=false;}catch(e){res=demo(tf);isDemo=true;}
+  let res,loadFailure='';try{res=await loadLive(tf);isDemo=false;}catch(e){loadFailure=String(e?.message||e);res=demo(tf);isDemo=true;}
   await Promise.all([loadMacro(),loadFut()]);
   if(tf==='4h'&&!isDemo){try{await getDaily();}catch(e){}}
-  data=res.rows;ind=compute(data,tf==='4h'?daily:null);const q=res.quality;$('src').textContent=res.src+(q?` · ${q.valid} validées · ${q.rejected} rejetées · ${q.duplicates} doublons · ${q.gaps} trous${q.sourceDailyGaps!=null?` · ${q.sourceDailyGaps} trous source 1D`:''}`:'');if(res.src!=='Binance'){liveSpotPrice=0;liveSpotAt=0;}if(tf==='1d'){daily={rows:data,ind,demo:isDemo};dailyAt=Date.now();}
+  data=res.rows;ind=compute(data,tf==='4h'?daily:null);const q=res.quality;$('src').textContent=(isDemo?'⚠ DONNÉES SIMULÉES · Binance/Coinbase indisponibles · '+loadFailure+' · ':'')+res.src+(q?` · ${q.valid} validées · ${q.rejected} rejetées · ${q.duplicates} doublons · ${q.gaps} trous${q.sourceDailyGaps!=null?` · ${q.sourceDailyGaps} trous source 1D`:''}`:'');if(res.src!=='Binance'){liveSpotPrice=0;liveSpotAt=0;}if(tf==='1d'){daily={rows:data,ind,demo:isDemo};dailyAt=Date.now();}
   if(curTab==='stats')renderProj().then(()=>{compactStats();});
   if(curTab==='home')renderHome();
   if(curTab==='cal'&&!keep)renderCal();
