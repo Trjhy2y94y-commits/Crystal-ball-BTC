@@ -4753,6 +4753,23 @@ deck.addEventListener('pointermove',move,{passive:true});deck.addEventListener('
 <script defer src="./cockpit-parallax.js?v=1"></script>
 <script defer src="./crystal-hologram-webgl.js?v=69"></script>
 <script defer src="./cinematic-reactor-v70.js?v=701"></script>
+
+<style id="jarvis-mobile-repair-v85">
+/* JARVIS mobile: restore visible voice diagnostics, avoid obscured controls */
+@media(max-width:600px){
+ #vJarvis .jarvis-shell{padding-bottom:100px!important}
+ #vJarvis .jv-status{font:600 12px/1.5 system-ui!important;color:#ffd39a!important;padding:10px!important;min-height:40px!important;overflow-wrap:anywhere!important;white-space:normal!important}
+ #vJarvis .jv-grid{gap:7px!important}
+ #vJarvis .jv-tile{padding:10px!important}
+ #vJarvis .jv-tile strong{font:600 12px/1.45 system-ui!important;overflow-wrap:anywhere!important}
+ #vJarvis .jv-actions{display:flex!important;flex-wrap:wrap!important;gap:8px!important;position:relative!important;z-index:2!important}
+ #vJarvis .jv-actions button{flex:1 1 46%!important;min-height:44px!important}
+ #vJarvis .jarvis-reactor-v3{width:min(70vw,260px)!important;height:min(70vw,260px)!important}
+ #vJarvis .jv-core{overflow:hidden!important}
+ #cbVoiceLaunch{bottom:calc(env(safe-area-inset-bottom,0px) + 92px)!important;right:12px!important;left:auto!important;max-width:170px!important;transform:none!important;z-index:999!important}
+ #cbVoiceLaunchStatus{bottom:calc(env(safe-area-inset-bottom,0px) + 158px)!important;right:12px!important;left:auto!important;max-width:220px!important}
+}
+</style>
 <style id="v70-build-indicator">#v70Build{position:fixed;top:env(safe-area-inset-top,0px);right:9px;z-index:9999;padding:5px 9px;border:1px solid #ffc76888;border-radius:0 0 9px 9px;background:#061526ec;color:#ffce79;font:700 10px/1.2 system-ui;letter-spacing:.09em;pointer-events:none;box-shadow:0 0 12px #ffae4533}#v70Build small{display:block;color:#a8dcff;font-size:8px;letter-spacing:0}</style>
 <script>document.addEventListener('DOMContentLoaded',()=>{if(document.getElementById('v70Build'))return;const b=document.createElement('div');b.id='v70Build';b.textContent='CRYSTAL V71';const sub=document.createElement('small');sub.textContent='FULL-SIZE REACTOR';b.appendChild(sub);document.body.appendChild(b);});</script>
 <script defer src="./jarvis-reference-hud.js?v=67"></script>
