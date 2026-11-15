@@ -1,4 +1,4 @@
-const CACHE = "cristal-btc-v76-macro-us-auto";
+const CACHE = "cristal-btc-v87-build-badge";
 const SHELL = [
   "./",
   "./index.html",
