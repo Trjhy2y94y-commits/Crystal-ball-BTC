@@ -3956,7 +3956,7 @@ setInterval(updateQuantTerminal,2000);
  const jarvisLiveSnapshot=()=>{
   const last=data?.at(-1),tickerFresh=jarvisTicker&&Date.now()-jarvisTicker.at<30000,spotFresh=hasFreshSpot(20000),price=tickerFresh?jarvisTicker.price:spotFresh?liveSpotPrice:last?.c;
   const at=tickerFresh?jarvisTicker.at:spotFresh?liveSpotAt:last?.t;
-  const valid=!isDemo&&Number.isFinite(price)&&price>0&&Number.isFinite(at);
+  const valid=(tickerFresh||!isDemo)&&Number.isFinite(price)&&price>0&&Number.isFinite(at);
   const ageSec=valid?Math.max(0,Math.round((Date.now()-at)/1000)):null;
   return {available:valid&&ageSec<86400,source:valid?(tickerFresh?jarvisTicker.source:($('src')?.textContent||'non identifiée')):'indisponible',priceUSD:valid?Number(price.toFixed(2)):null,priceAgeSeconds:ageSec,priceKind:tickerFresh||spotFresh?'spot live':'dernière bougie',timeframe:tf,asOf:valid?new Date(at).toISOString():null,indicators:valid?{rsi:$('homeQtRSI')?.textContent||null,waveTrend:$('homeQtWT')?.textContent||null,regime:$('homeQtBias')?.textContent||null,technicalScore:ind?.score??null}:null,macro:window.CrystalMacroRegime?.getSnapshot?.()||null,futuresError:fut?.err||null,macroError:macroErr||null};
  };
