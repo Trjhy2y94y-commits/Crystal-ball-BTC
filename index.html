@@ -1792,7 +1792,7 @@ function buildFund(d){
 
 /* ---------- données ---------- */
 let data=[],ind=null,isDemo=false,daily=null,dailyAt=0;
-async function fetchJSON(u){const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw new Error(r.status);return r.json();}
+async function fetchJSON(u){const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),9000);try{const r=await fetch(u,{cache:'no-store',signal:ctl.signal});if(!r.ok)throw new Error('HTTP '+r.status+' · '+new URL(u).hostname);return await r.json();}finally{clearTimeout(timer);}}
 /* Validation OHLCV avant tout calcul : tri chronologique, déduplication et rejet des chandelles impossibles. */
 function validateMarketRows(input,tf){
   const seen=new Map();let rejected=0,duplicates=0;
@@ -1843,7 +1843,8 @@ function demo(t){ /* série simulée, uniquement si l'API est injoignable */
 async function load(keep){
   $('src').textContent='…';
   let res,loadFailure='';try{res=await loadLive(tf);isDemo=false;}catch(e){loadFailure=String(e?.message||e);res=demo(tf);isDemo=true;}
-  await Promise.all([loadMacro(),loadFut()]);
+  /* Non-critical macro/futures sources must never block the BTC dashboard. */
+  void Promise.allSettled([loadMacro(),loadFut()]).then(()=>{if(data.length&&curTab==='home')renderHome();});
   if(tf==='4h'&&!isDemo){try{await getDaily();}catch(e){}}
   data=res.rows;ind=compute(data,tf==='4h'?daily:null);const q=res.quality;$('src').textContent=(isDemo?'⚠ DONNÉES SIMULÉES · Binance/Coinbase indisponibles · '+loadFailure+' · ':'')+res.src+(q?` · ${q.valid} validées · ${q.rejected} rejetées · ${q.duplicates} doublons · ${q.gaps} trous${q.sourceDailyGaps!=null?` · ${q.sourceDailyGaps} trous source 1D`:''}`:'');if(res.src!=='Binance'){liveSpotPrice=0;liveSpotAt=0;}if(tf==='1d'){daily={rows:data,ind,demo:isDemo};dailyAt=Date.now();}
   if(curTab==='stats')renderProj().then(()=>{compactStats();});
@@ -3947,7 +3948,7 @@ setInterval(updateQuantTerminal,2000);
  };
  const stopRealtime=(resumeWake=true)=>{if(rtc||rtcStream||rtcChannel)document.dispatchEvent(new CustomEvent('crystal:jarvis:voice',{detail:{type:'session.closed'}}));try{rtcChannel?.close();}catch(e){}try{rtc?.close();}catch(e){}rtcStream?.getTracks().forEach(t=>t.stop());rtc=null;rtcStream=null;rtcChannel=null;if(rtcAudio){rtcAudio.srcObject=null;rtcAudio.remove();rtcAudio=null;}core.classList.remove('listening','speaking');if(wakeArmed&&resumeWake)setTimeout(startWakeWord,700);};
  const startRealtime=async()=>{voiceStarting=true;if(!endpoint)throw new Error('Configure d’abord la passerelle IA sécurisée.');if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw new Error('WebRTC/micro non disponible dans ce navigateur.');if(wakeRecognition){try{wakeRecognition.stop();}catch(e){}wakeRecognition=null;}stopRealtime(false);$j('jvStatus').textContent='Ouverture du canal vocal sécurisé…';
-  rtcStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  try{rtcStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});}catch(err){throw new Error('Microphone refusé par iOS/Safari ('+(err?.name||'permission')+'). Ouvre ce site directement dans Safari, autorise le micro, puis réessaie. Le chat texte reste utilisable.');}
   rtc=new RTCPeerConnection();rtcAudio=document.createElement('audio');rtcAudio.autoplay=true;rtcAudio.playsInline=true;rtcAudio.style.display='none';document.body.appendChild(rtcAudio);
   rtc.ontrack=e=>{rtcAudio.srcObject=e.streams[0];rtcAudio.play().catch(()=>{});};
   rtcStream.getTracks().forEach(t=>rtc.addTrack(t,rtcStream));rtcChannel=rtc.createDataChannel('oai-events');
