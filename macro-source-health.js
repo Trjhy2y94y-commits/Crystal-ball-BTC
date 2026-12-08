@@ -11,7 +11,7 @@ function create(){
  input.closest('label')?.insertAdjacentElement('afterend',panel);
  const state=panel.querySelector('#cbMacroState'),rows=panel.querySelector('#cbMacroRows'),button=panel.querySelector('#cbMacroRefresh');
  const fmt=d=>{const x=Date.parse(d);return Number.isFinite(x)?new Date(x).toLocaleDateString('fr-FR'):'date inconnue'};
- async function check(){
+ async function check(){if(button.disabled)return;
   button.disabled=true;state.textContent='Vérification en cours…';rows.replaceChildren();
   let url=input.value.trim()||DEFAULT;
   try{
@@ -26,7 +26,7 @@ function create(){
     const date=Array.isArray(last)?last[0]:null,ms=date?Date.parse(date):NaN;
     const age=Number.isFinite(ms)?Math.floor((Date.now()-ms)/864e5):null;
     const maxAge=key==='WM2NS'?90:key==='DEXUSEU'?14:45;
-    const good=arr.length>0&&age!==null&&age>=0&&age<=maxAge;
+    const good=Array.isArray(last)&&typeof last[1]==='number'&&Number.isFinite(last[1])&&age!==null&&age>=0&&age<=maxAge;
     if(good)valid++;else stale++;
     const line=document.createElement('div');line.className='cb-macro-line';
     const name=document.createElement('span');name.textContent=label+' ('+key+')';
@@ -38,7 +38,7 @@ function create(){
   finally{button.disabled=false}
  }
  button.addEventListener('click',check);
- const observer=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)){observer.disconnect();check()}},{threshold:0});observer.observe(panel);
+ const observer=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)){observer.disconnect();check()}},{threshold:0});observer.observe(panel);setInterval(()=>{if(!document.hidden)check()},60000);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',create,{once:true});else create();
 })();
