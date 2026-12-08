@@ -234,13 +234,24 @@ jobs:
               for tab, view in [("home", "vHome"), ("chart", "vChart"), ("cal", "vCal"), ("jarvis", "vJarvis"), ("stats", "vStats")]:
                   page.locator(f'.tabbar button[data-tab="{tab}"]').click()
                   page.wait_for_timeout(350)
-                  instrument = page.locator(f"#{view} .cb-reactor" if tab == "home" else f"#{view} .cb-motion-rig")
+                  if tab == "home":
+                      instrument = page.locator("#vHome .hq-orbit")
+                      scene = page.locator("#vHome canvas.v70-reactor")
+                  else:
+                      instrument = page.locator(f"#{view} .cb-motion-rig")
+                      scene = page.locator(f"#{view} canvas.cb-scene")
                   assert instrument.is_visible(), f"Animated instrument hidden: {tab}"
-                  scene = page.locator(f"#{view} canvas.cb-scene")
-                  assert scene.is_visible(), f"Holographic scene hidden: {tab}"
-                  assert scene.evaluate("c => c.width > 0 && c.height > 0 && c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i) => i%4===3 && v>0)"), f"Scene did not draw: {tab}"
-
-                  assert instrument.evaluate("el => el.getAnimations({subtree:true}).some(a => a.playState === 'running')"), f"No running animation: {tab}"
+                  scene.wait_for(state="visible", timeout=10000)
+                  page.wait_for_function(
+                      """sel => {const c=document.querySelector(sel);return !!c && c.width>0 && c.height>0 && c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i)=>i%4===3&&v>0)}""",
+                      arg="#vHome canvas.v70-reactor" if tab=="home" else f"#{view} canvas.cb-scene",
+                      timeout=10000
+                  )
+                  if tab == "home":
+                      before = scene.evaluate("c => c.toDataURL()")
+                      page.wait_for_function("before => document.querySelector('#vHome canvas.v70-reactor').toDataURL() !== before", arg=before, timeout=10000)
+                  else:
+                      assert instrument.evaluate("el => el.getAnimations({subtree:true}).some(a => a.playState === 'running')"), f"No running animation: {tab}"
                   assert page.locator(f"#{view}").evaluate("el => el.getBoundingClientRect().right <= innerWidth + 1"), f"View exceeds viewport: {tab}"
                   page.screenshot(path=f"artifacts/iphone-{tab}.png")
 
