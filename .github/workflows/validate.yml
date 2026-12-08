@@ -145,7 +145,7 @@ jobs:
           PY
 
   mobile-smoke:
-    needs: validate
+    # Run UI checks independently even when external API checks fail.
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
