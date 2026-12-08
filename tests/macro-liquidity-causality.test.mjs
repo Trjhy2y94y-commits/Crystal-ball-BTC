@@ -124,3 +124,27 @@ test('real independent spot sources return positive BTC prices',{timeout:35000,s
  assert.ok(results.filter(Boolean).length>=2,'Fewer than two usable independent sources');
  if(!results.includes('Binance'))console.log('Binance primary is not verified from this runner; this does not establish a service outage.');
 });
+
+test('retrieve official FRED observations for a release fallback',{timeout:60000,skip:process.env.GITHUB_ACTIONS!=='true'},async()=>{
+ const ids=['M2SL','WALCL','WTREGEN','RRPONTSYD','DGS2','DGS10','CPIAUCSL','PCEPI','DEXUSEU','DTWEXBGS','WPSFD4','FEDFUNDS'];
+ const now=Date.now();
+ const start=new Date(now-400*86400000).toISOString().slice(0,10);
+ const series={},units={};
+ const results=await Promise.allSettled(ids.map(async id=>{
+  const url='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id+'&cosd='+start;
+  const response=await fetch(url,{signal:AbortSignal.timeout(25000)});
+  assert.ok(response.ok,id+' FRED HTTP '+response.status);
+  const csv=(await response.text()).trim().split(/\r?\n/);
+  assert.equal(csv[0].split(',').at(-1).replace(/"/g,''),id,'Incorrect FRED header');
+  const raw=csv.slice(1).map(l=>l.split(','));
+  const rows=liveParser.cleanSeries(raw,id);
+  assert.ok(rows.length,id+' empty FRED history');
+  const last=rows.at(-1), ageDays=Math.floor((now-Date.parse(last[0]))/86400000);
+  assert.ok(ageDays>=0&&ageDays<=(['M2SL','CPIAUCSL','PCEPI','WPSFD4','FEDFUNDS'].includes(id)?100:30),id+' stale');
+  series[id]=rows.slice(-32);units[id]={ageDays,source:url,observationDate:last[0],publicationDate:null};
+ }));
+ const snapshot={source:'FRED official CSV',updatedAt:new Date().toISOString(),series,units};
+ console.log('FRED_FALLBACK_JSON '+JSON.stringify(snapshot));
+ const failures=results.filter(x=>x.status==='rejected').map(x=>String(x.reason));
+ assert.deepEqual(failures,[],'Official FRED fallback incomplete');
+});
