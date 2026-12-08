@@ -98,6 +98,8 @@ test('real Worker root and macro routes deliver current usable data with CORS',{
   })());
   for(const id of ['M2SL','CPIAUCSL'])tasks.push((async()=>{
    const payload=await fetchReal(liveWorker+'/macro/'+id,origin);
+   const describe=(v,depth=0)=>{if(depth>2)return typeof v;if(Array.isArray(v))return {type:'array',length:v.length,first:v.length?describe(v[0],depth+1):null};if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).slice(0,20).map(k=>[k,describe(v[k],depth+1)]));return typeof v;};
+   console.log('Macro payload schema',id,JSON.stringify(describe(payload)));
    const series=liveParser.cleanSeries(payload,id);
    assert.ok(series.length>0,id+' missing or malformed');
    assert.ok(liveParser.isRecent(series,id),id+' stale: '+series.at(-1)[0]);
