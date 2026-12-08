@@ -126,13 +126,14 @@ test('real independent spot sources return positive BTC prices',{timeout:35000,s
 });
 
 test('retrieve official FRED observations for a release fallback',{timeout:60000,skip:process.env.GITHUB_ACTIONS!=='true'},async()=>{
- const ids=['M2SL','WALCL','WTREGEN','RRPONTSYD','DGS2','DGS10','CPIAUCSL','PCEPI','DEXUSEU','DTWEXBGS','WPSFD4','FEDFUNDS'];
+ const ids=['M2SL','WALCL','WTREGEN','RRPONTSYD','DGS2','DGS10','CPIAUCSL','PCEPI','DEXUSEU','DTWEXBGS','PPIACO','FEDFUNDS'];
  const now=Date.now();
  const start=new Date(now-400*86400000).toISOString().slice(0,10);
  const series={},units={};
  const results=await Promise.allSettled(ids.map(async id=>{
   const url='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id+'&cosd='+start;
-  const response=await fetch(url,{signal:AbortSignal.timeout(25000)});
+  const response=await fetch(url,{headers:{Origin:liveOrigins[0]},signal:AbortSignal.timeout(25000)});
+  console.log('FRED CSV CORS',id,response.headers.get('access-control-allow-origin')||'absent');
   assert.ok(response.ok,id+' FRED HTTP '+response.status);
   const csv=(await response.text()).trim().split(/\r?\n/);
   assert.equal(csv[0].split(',').at(-1).replace(/"/g,''),id,'Incorrect FRED header');
@@ -140,11 +141,24 @@ test('retrieve official FRED observations for a release fallback',{timeout:60000
   const rows=liveParser.cleanSeries(raw,id);
   assert.ok(rows.length,id+' empty FRED history');
   const last=rows.at(-1), ageDays=Math.floor((now-Date.parse(last[0]))/86400000);
-  assert.ok(ageDays>=0&&ageDays<=(['M2SL','CPIAUCSL','PCEPI','WPSFD4','FEDFUNDS'].includes(id)?100:30),id+' stale');
+  assert.ok(ageDays>=0&&ageDays<=(['M2SL','CPIAUCSL','PCEPI','PPIACO','FEDFUNDS'].includes(id)?100:30),id+' stale');
   series[id]=rows.slice(-32);units[id]={ageDays,source:url,observationDate:last[0],publicationDate:null};
  }));
  const snapshot={source:'FRED official CSV',updatedAt:new Date().toISOString(),series,units};
  console.log('FRED_FALLBACK_JSON '+JSON.stringify(snapshot));
  const failures=results.filter(x=>x.status==='rejected').map(x=>String(x.reason));
  assert.deepEqual(failures,[],'Official FRED fallback incomplete');
+});
+
+test('versioned fallback contains authentic FRED series with independent observation dates',()=>{
+ const snapshot=JSON.parse(readFileSync(new URL('../data/macro-us.json',import.meta.url),'utf8'));
+ assert.equal(snapshot.source,'FRED official CSV');
+ const age=(Date.now()-Date.parse(snapshot.updatedAt))/86400000;
+ assert.ok(Number.isFinite(age)&&age>=0&&age<=4,'fallback snapshot expired');
+ for(const id of ['M2SL','CPIAUCSL','FEDFUNDS']){
+  const rows=liveParser.cleanSeries(snapshot.series[id],id);
+  assert.ok(rows.length&&liveParser.isRecent(rows,id),id+' missing or stale fallback');
+  assert.equal(snapshot.units[id].observationDate,rows.at(-1)[0]);
+  assert.ok(snapshot.units[id].source.startsWith('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id+'&'));
+ }
 });
