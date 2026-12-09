@@ -1,16 +1,22 @@
 """Public source snapshot collector, no keys or paid endpoints. Run server-side only."""
 import csv, io, json, math, datetime as dt, urllib.request, urllib.parse, xml.etree.ElementTree as ET
-import argparse, pathlib, os
+import argparse, pathlib, os, time
 from email.utils import parsedate_to_datetime
 from concurrent.futures import ThreadPoolExecutor
 UTC=dt.timezone.utc
 now=dt.datetime.now(UTC)
-def download(url):
+def download_once(url):
     req=urllib.request.Request(url,headers={"User-Agent":"CrystalBallCrypto public-data validator (read only)","Accept":"*/*"})
-    with urllib.request.urlopen(req,timeout=18) as res:
+    with urllib.request.urlopen(req,timeout=30) as res:
         data=res.read(2500001)
         if len(data)>2500000: raise ValueError("response too large")
         return data
+def download(url):
+    for attempt in range(2):
+        try: return download_once(url)
+        except (OSError, TimeoutError):
+            if attempt: raise
+            time.sleep(2)
 ids=['M2SL','CPIAUCSL','PCEPI','FEDFUNDS','PPIACO','WALCL','WTREGEN','RRPONTSYD','DGS2','DGS10','DEXUSEU','DTWEXBGS']
 monthly=set(ids[:5])
 def fred(id):
@@ -51,8 +57,8 @@ def rss(pair):
         out.append({'title':title[:400],'url':link,'publishedAt':t.isoformat(),'source':source,'provider':'RSS'})
     return source,sorted(out,key=lambda a:a['publishedAt'],reverse=True)[:12]
 series={};units={};items=[];status={}
-with ThreadPoolExecutor(max_workers=5) as pool:
-    jobs=[(i,pool.submit(fred,i)) for i in ids]+[(i,pool.submit(rss,(i,u))) for i,u in feeds.items()]
+with ThreadPoolExecutor(max_workers=2) as macro_pool, ThreadPoolExecutor(max_workers=3) as press_pool:
+    jobs=[(i,macro_pool.submit(fred,i)) for i in ids]+[(i,press_pool.submit(rss,(i,u))) for i,u in feeds.items()]
     for label,job in jobs:
         try:
             v=job.result()
@@ -64,10 +70,13 @@ with ThreadPoolExecutor(max_workers=5) as pool:
 print('SOURCE_STATUS '+json.dumps(status,separators=(',',':'),ensure_ascii=False))
 print('PUBLIC_MACRO_SNAPSHOT '+json.dumps({'source':'FRED official CSV','updatedAt':now.isoformat(),'series':series,'units':units},separators=(',',':')))
 print('PUBLIC_NEWS_SNAPSHOT '+json.dumps({'retrievedAt':now.isoformat(),'items':sorted(items,key=lambda a:a['publishedAt'],reverse=True)[:30],'sources':{k:v for k,v in status.items() if k in feeds}},separators=(',',':'),ensure_ascii=False))
-if not all(k in series for k in ids) or not any(status[k]['ok'] for k in feeds):raise SystemExit(1)
 parser=argparse.ArgumentParser();parser.add_argument('--output-dir',type=pathlib.Path);args=parser.parse_args()
 if args.output_dir:
     args.output_dir.mkdir(parents=True,exist_ok=True)
     snapshots={'macro-us.json':{'source':'FRED official CSV','updatedAt':now.isoformat(),'series':series,'units':units},'market-news.json':{'retrievedAt':now.isoformat(),'items':sorted(items,key=lambda a:a['publishedAt'],reverse=True)[:30],'sources':{k:v for k,v in status.items() if k in feeds}}}
     for name,payload in snapshots.items():
+        if name=='macro-us.json' and not all(k in series for k in ids):continue
+        if name=='market-news.json' and not items:continue
         target=args.output_dir/name;tmp=target.with_suffix('.tmp');tmp.write_text(json.dumps(payload,ensure_ascii=False),encoding='utf-8');os.replace(tmp,target)
+
+if not all(k in series for k in ids) or not items:raise SystemExit(1)
