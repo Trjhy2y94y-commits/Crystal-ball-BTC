@@ -16,8 +16,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Fetch and validate public macro and press snapshots
+        run: python3 cockpit-next/collect-public.py --output-dir data
+      - name: Preserve verified snapshots for release review
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-public-snapshots
+          path: |
+            data/macro-us.json
+            data/market-news.json
       - name: Validate real OHLCV model and independent sources
-        run: node cockpit-next/release-check.mjs
-      - name: Fetch public macro and press snapshots
         if: always()
-        run: python3 cockpit-next/collect-public.py
+        run: node cockpit-next/release-check.mjs
