@@ -15,10 +15,10 @@ export function normalizePost(message,now=Date.now()){
 }
 // A hosting process may call this once with explicitly approved credentials.
 // Rule installation is separate, never done implicitly. No browser token.
-export async function* connect({enabled=false,approvedPaidReads=false,bearer,signal,fetcher=globalThis.fetch}={}){
+export async function* connect({enabled=false,approvedPaidReads=false,bearer,signal,fetcher=globalThis.fetch,onActivity=()=>{}}={}){
  if(!enabled||!approvedPaidReads||!bearer)throw Error('X désactivé : accès et budget explicites nécessaires');
  const r=await fetcher('https://api.x.com/2/tweets/search/stream?tweet.fields=created_at,author_id&expansions=author_id&user.fields=username',{headers:{Authorization:'Bearer '+bearer},signal});
  if(!r.ok||!r.body)throw Error('X HTTP '+r.status);
- const reader=r.body.getReader(),decoder=new TextDecoder();let buffer='';const seen=new Set();
- try{while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});if(buffer.length>1000000)throw Error('X frame too large');let i;while((i=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,i).trim();buffer=buffer.slice(i+1);if(!line)continue;let msg;try{msg=JSON.parse(line)}catch{continue}const p=normalizePost(msg);if(p&&!seen.has(p.id)){seen.add(p.id);if(seen.size>10000)seen.delete(seen.values().next().value);yield p}}}}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+ onActivity();const reader=r.body.getReader(),decoder=new TextDecoder();let buffer='';const seen=new Set();
+ try{while(true){const {value,done}=await reader.read();if(done)break;onActivity();buffer+=decoder.decode(value,{stream:true});if(buffer.length>1000000)throw Error('X frame too large');let i;while((i=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,i).trim();buffer=buffer.slice(i+1);if(!line)continue;let msg;try{msg=JSON.parse(line)}catch{continue}const p=normalizePost(msg);if(p&&!seen.has(p.id)){seen.add(p.id);if(seen.size>10000)seen.delete(seen.values().next().value);yield p}}}}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
 }
