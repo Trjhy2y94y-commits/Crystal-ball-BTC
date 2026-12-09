@@ -55,4 +55,13 @@ async function news(){
 }
 const results=await Promise.allSettled([price().then(model),macro(),news()]);
 console.log('RELEASE_CHECKS',JSON.stringify(results.map((x,i)=>({check:['market-model','macro','news'][i],status:x.status,detail:x.status==='rejected'?String(x.reason):null}))));
-assert.ok(results.every(x=>x.status==='fulfilled'),'One or more external checks failed; do not promote');
+const releasePassed=results.every(x=>x.status==='fulfilled');
+
+/* Additional real-source diagnostics: longer FRED history and first-party press. */
+import {classify,normalizePost,connect,rules} from './x-stream.mjs';
+assert.ok(rules.some(r=>r.value.includes('from:eastdakota')));
+const now2=Date.now(),testPost=normalizePost({data:{id:'1',text:'Quantum cryptography warning for BTC',created_at:new Date(now2).toISOString(),author_id:'1'},includes:{users:[{id:'1',username:'eastdakota'}]}},now2);
+assert.equal(testPost.priority,'review-urgent');assert.equal(testPost.watched,true);assert.equal(testPost.probability,null);
+let paidCalls=0;await assert.rejects(connect({fetcher:()=>{paidCalls++}}).next(),/désactivé/);assert.equal(paidCalls,0);
+
+assert.ok(releasePassed,'One or more external checks failed; do not promote');
