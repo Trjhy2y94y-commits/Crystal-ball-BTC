@@ -1,0 +1,30 @@
+name: Crystal Cockpit Next — live release checks
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cockpit-next/**'
+      - '.github/workflows/cockpit-next-validation.yml'
+permissions:
+  contents: read
+jobs:
+  public-data-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch and validate public macro and press snapshots
+        run: python3 cockpit-next/collect-public.py --output-dir data
+      - name: Preserve verified snapshots for release review
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-public-snapshots
+          path: |
+            data/macro-us.json
+            data/market-news.json
+      - name: Validate real OHLCV model and independent sources
+        if: always()
+        run: node cockpit-next/release-check.mjs
