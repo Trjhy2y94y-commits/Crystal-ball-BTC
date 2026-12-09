@@ -64,4 +64,28 @@ const now2=Date.now(),testPost=normalizePost({data:{id:'1',text:'Quantum cryptog
 assert.equal(testPost.priority,'review-urgent');assert.equal(testPost.watched,true);assert.equal(testPost.probability,null);
 let paidCalls=0;await assert.rejects(connect({fetcher:()=>{paidCalls++}}).next(),/désactivé/);assert.equal(paidCalls,0);
 
-assert.ok(releasePassed,'One or more external checks failed; do not promote');
+// Relay tests: synthetic protocol frames only, never contact X or incur costs.
+import {runPulse} from './x-relay.mjs';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+let relayCalls=0;
+await assert.rejects(runPulse({fetcher:()=>{relayCalls++}}),/désactivé/);
+assert.equal(relayCalls,0);
+const dir=await mkdtemp(join(tmpdir(),'crystal-x-test-'));
+try{
+ const frame=JSON.stringify({data:{id:'123',text:'Quantum cryptography warning for BTC',created_at:new Date().toISOString(),author_id:'1'},includes:{users:[{id:'1',username:'eastdakota'}]}})+'\n';
+ const output=join(dir,'pulse.json');
+ const result=await runPulse({enabled:true,approvedPaidReads:true,bearer:'mock-not-a-secret',maxPosts:1,output,fetcher:async()=>{relayCalls++;return new Response(frame,{status:200})}});
+ const payload=JSON.parse(await readFile(output,'utf8'));
+ assert.equal(relayCalls,1);assert.equal(result.count,1);assert.equal(payload.status,'disconnected');assert.equal(payload.items[0].priority,'review-urgent');assert.equal(payload.items[0].probability,null);assert.ok(!JSON.stringify(payload).includes('mock-not-a-secret'));
+ console.log('X_RELAY_TESTS_PASS: disabled default, synthetic frame, limit, stale status, no credential output');
+}finally{await rm(dir,{recursive:true,force:true})}
+const deriv=await Promise.allSettled(['funding-rate?instId=BTC-USDT-SWAP','open-interest?instType=SWAP&instId=BTC-USDT-SWAP'].map(async path=>{
+ const x=await get('https://www.okx.com/api/v5/public/'+path),row=x.data?.data?.[0];
+ assert.equal(x.data?.code,'0');assert.equal(row?.instId,'BTC-USDT-SWAP');assert.ok(Number.isFinite(+row.ts)&&Math.abs(Date.now()-Number(row.ts))<300000);
+ const value=path.startsWith('funding')?row.fundingRate:row.oiUsd;assert.ok(typeof value==='string'&&value.trim()!==''&&Number.isFinite(+value));
+ return {path,cors:x.cors,value,observedAt:new Date(+row.ts).toISOString()};
+}));
+console.log('OKX_PUBLIC_CHECK',JSON.stringify(deriv.map(x=>x.status==='fulfilled'?x.value:String(x.reason))));
+assert.ok(releasePassed&&deriv.every(x=>x.status==='fulfilled'),'One or more external checks failed; do not promote');
