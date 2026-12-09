@@ -19,12 +19,21 @@ def download(url):
             time.sleep(2)
 ids=['M2SL','CPIAUCSL','PCEPI','FEDFUNDS','PPIACO','WALCL','WTREGEN','RRPONTSYD','DGS2','DGS10','DEXUSEU','DTWEXBGS']
 monthly=set(ids[:5])
-def fred(id):
-    url='https://fred.stlouisfed.org/graph/fredgraph.csv?'+urllib.parse.urlencode({'id':id,'cosd':(now.date()-dt.timedelta(days=800)).isoformat()})
+def fred_group():
+    url='https://fred.stlouisfed.org/graph/fredgraph.csv?'+urllib.parse.urlencode({'id':','.join(ids),'cosd':(now.date()-dt.timedelta(days=800)).isoformat()})
     rows=list(csv.reader(io.StringIO(download(url).decode('utf-8-sig'))))
-    if rows[0][-1]!=id: raise ValueError('wrong FRED series')
+    header=rows[0]
+    if not all(id in header for id in ids):raise ValueError('wrong FRED group header')
+    return {id: [(row[0],row[header.index(id)]) for row in rows[1:] if len(row)>header.index(id)] for id in ids}
+def fred(id,group):
+    url='https://fred.stlouisfed.org/graph/fredgraph.csv?'+urllib.parse.urlencode({'id':id,'cosd':(now.date()-dt.timedelta(days=800)).isoformat()})
+    if group is None:
+        rows=list(csv.reader(io.StringIO(download(url).decode('utf-8-sig'))))
+        if rows[0][-1]!=id: raise ValueError('wrong FRED series')
+        rows=rows[1:]
+    else: rows=group[id]
     out={}
-    for row in rows[1:]:
+    for row in rows:
         try:
             t=dt.date.fromisoformat(row[0]); n=float(row[1])
             if t<=now.date() and math.isfinite(n):out[t.isoformat()]=n
@@ -34,7 +43,8 @@ def fred(id):
     last=dt.date.fromisoformat(values[-1][0])
     if (now.date()-last).days>(100 if id in monthly else 45):raise ValueError('stale series')
     if id in ['M2SL','CPIAUCSL'] and not any(d[:7]==str(last.year-1)+last.isoformat()[4:7] for d,_ in values):raise ValueError('missing year-on-year denominator')
-    return id,values,{'source':url,'observationDate':last.isoformat(),'publicationDate':None}
+    return id,values,{'source':url,'observationDate':last.isoformat(),'publicationDate':None,'retrievalMode':'grouped FRED CSV' if group is not None else 'individual FRED CSV'}
+
 feeds={'Fed':'https://www.federalreserve.gov/feeds/press_monetary.xml','SEC':'https://www.sec.gov/news/pressreleases.rss','Cloudflare':'https://blog.cloudflare.com/rss/','Decrypt':'https://decrypt.co/feed','Cointelegraph':'https://cointelegraph.com/rss'}
 def rss(pair):
     source,url=pair
@@ -58,7 +68,11 @@ def rss(pair):
     return source,sorted(out,key=lambda a:a['publishedAt'],reverse=True)[:12]
 series={};units={};items=[];status={}
 with ThreadPoolExecutor(max_workers=2) as macro_pool, ThreadPoolExecutor(max_workers=3) as press_pool:
-    jobs=[(i,macro_pool.submit(fred,i)) for i in ids]+[(i,press_pool.submit(rss,(i,u))) for i,u in feeds.items()]
+    press_jobs=[(i,press_pool.submit(rss,(i,u))) for i,u in feeds.items()]
+    try: group=fred_group()
+    except Exception as e:
+        print('FRED_GROUP_FAILED',str(e));group=None
+    jobs=[(i,macro_pool.submit(fred,i,group)) for i in ids]+press_jobs
     for label,job in jobs:
         try:
             v=job.result()
