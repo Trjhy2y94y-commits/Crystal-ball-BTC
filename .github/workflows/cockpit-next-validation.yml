@@ -25,6 +25,26 @@ jobs:
           path: |
             data/macro-us.json
             data/market-news.json
+      - name: Assemble isolated Cloudflare Pages preview
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil, json
+          root=Path('preview-static'); root.mkdir(exist_ok=True)
+          html=Path('cockpit-next/index.html').read_text(encoding='utf-8')
+          html=html.replace('../data/', './data/')
+          (root/'index.html').write_text(html,encoding='utf-8')
+          (root/'data').mkdir(exist_ok=True)
+          for name in ('macro-us.json','market-news.json'):
+              shutil.copyfile(Path('data')/name,root/'data'/name)
+          (root/'PREVIEW.json').write_text(json.dumps({'channel':'preview','productionValidated':False,'xConnected':False}),encoding='utf-8')
+          PY
+      - name: Upload isolated Cloudflare Pages preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: crystal-ball-cloudflare-preview
+          path: preview-static/
+          if-no-files-found: error
       - name: Validate real OHLCV model and independent sources
         if: always()
         run: node cockpit-next/release-check.mjs
