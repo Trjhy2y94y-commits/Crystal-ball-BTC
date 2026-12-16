@@ -46,6 +46,14 @@ async function model(spot){
  }
  const rows=engine.normalize(raw,now),f=engine.model(rows,spot,Date.now());
  assert.ok(rows.length>=750);assert.equal(f.points.length,13);
+ const tech=engine.technicalDetails(rows);
+ assert.ok(tech.rsi>=0&&tech.rsi<=100);
+ assert.ok([tech.macd,tech.signal,tech.histogram,tech.waveTrend,tech.waveSignal,tech.tenkan,tech.kijun,tech.ma50,tech.ma200].every(Number.isFinite));
+ assert.ok(tech.bollinger.lower<=tech.bollinger.mid&&tech.bollinger.mid<=tech.bollinger.upper);
+ const cut=rows.length-100;
+ assert.equal(JSON.stringify(engine.technicalDetails(rows,cut)),JSON.stringify(engine.technicalDetails(rows.slice(0,cut+1))));
+ console.log('TECHNICAL_DETAILS_CAUSALITY_PASS',JSON.stringify(tech));
+
  assert.ok(f.points.every(p=>Number.isFinite(p.p10)&&p.p10>0&&p.p10<=p.p50&&p.p50<=p.p90));
  try {
  const sent=await get('https://api.alternative.me/fng/?limit=0',25000);
