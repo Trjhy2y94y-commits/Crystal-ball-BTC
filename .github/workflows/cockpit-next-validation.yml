@@ -48,3 +48,21 @@ jobs:
       - name: Validate real OHLCV model and independent sources
         if: always()
         run: node cockpit-next/release-check.mjs
+  production-refresh-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Read public Cloudflare production snapshots without deployment
+        run: |
+          set -o pipefail
+          node cockpit-next/production-refresh-probe.mjs | tee production-refresh-report.log
+      - name: Preserve production probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-refresh-probe
+          path: production-refresh-report.log
