@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHandler,parseFred,parseRss} from './pages-worker.mjs';
 let now=Date.parse('2026-12-16T14:00:00Z'),calls=0;
 const map=new Map(),cache={match:async k=>map.get(k.url)?.clone(),put:async(k,v)=>map.set(k.url,v.clone())};
-const fixture=(id)=>'observation_date,'+id+'\n2025-11-01,100\n2026-11-01,105\n2027-01-01,900';
+const fixture=(id)=>'observation_date,'+id+'\n2025-11-01,100\n2026-11-01,105\n2026-12-15,105\n2025-12-01,100\n2027-01-01,900';
 assert.equal(parseFred(fixture('M2SL'),'M2SL',now).at(-1)[1],105);
 assert.throws(()=>parseFred(fixture('CPIAUCSL'),'M2SL',now),/wrong series/);
 const rss='<rss><channel><item><title>Fed &amp; rates</title><link>https://example.com/news</link><pubDate>Wed, 16 Dec 2026 12:00:00 GMT</pubDate></item></channel></rss>';
@@ -12,7 +12,7 @@ const tasks=[],ctx={waitUntil:p=>tasks.push(p)},old='2026-12-15T00:00:00Z',env={
 const macro=new Request('https://example.pages.dev/data/macro-us.json'),news=new Request('https://example.pages.dev/data/market-news.json');
 let r=await handler.fetch(macro,env,ctx);assert.equal((await r.json()).updatedAt,old);
 await Promise.all(tasks.splice(0));
-r=await handler.fetch(macro,env,ctx);const j=await r.json();assert.equal(j.updatedAt,new Date(now).toISOString());assert.equal(Object.keys(j.series).length,16);assert.equal(r.headers.get('X-Crystal-Refresh'),'edge-cache');const before=calls;
+r=await handler.fetch(macro,env,ctx);const j=await r.json();assert.equal(j.updatedAt,new Date(now).toISOString());assert.equal(Object.keys(j.series).length,17);assert.equal(r.headers.get('X-Crystal-Refresh'),'edge-cache');const before=calls;
 await handler.fetch(macro,env,ctx);assert.equal(calls,before);
 await handler.fetch(news,env,ctx);await Promise.all(tasks.splice(0));r=await handler.fetch(news,env,ctx);assert.equal((await r.json()).retrievedAt,new Date(now).toISOString());
 assert.equal(tasks.length,0);
