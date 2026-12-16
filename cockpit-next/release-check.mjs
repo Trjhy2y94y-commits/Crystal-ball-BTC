@@ -70,20 +70,46 @@ async function model(spot){
  assert.ok(f.calibration.n>=100);
  assert.ok(f.calibration.brier<=f.calibration.baseline,'technical model does not beat unconditional historical reference');
 }
+// Candidate uses verified same-origin FRED/RSS snapshots. Legacy endpoints remain separately diagnosed.
+function snapshot(name){return JSON.parse(readFileSync(new URL('../data/'+name,import.meta.url),'utf8'));}
+function verifyMacroSnapshot(j,now=Date.now()){
+ assert.equal(j.source,'FRED official CSV');
+ const stamp=Date.parse(j.updatedAt);assert.ok(Number.isFinite(stamp)&&stamp<=now&&now-stamp<=4*DAY,'FRED snapshot stale or future');
+ const ids=['M2SL','CPIAUCSL','FEDFUNDS','PPIACO','WALCL','WTREGEN','RRPONTSYD','DGS2','DGS10','DEXUSEU','DTWEXBGS'];
+ for(const id of ids){
+  const rows=j.series?.[id],meta=j.units?.[id];assert.ok(Array.isArray(rows)&&rows.length>0,id+' missing');
+  assert.ok(rows.every((r,i)=>Array.isArray(r)&&/^\d{4}-\d{2}-\d{2}$/.test(r[0])&&Number.isFinite(Date.parse(r[0]))&&Date.parse(r[0])<=now&&Number.isFinite(r[1])&&(!i||r[0]>rows[i-1][0])),id+' invalid observations');
+  const last=rows.at(-1),limit=id==='M2SL'?100:['CPIAUCSL','FEDFUNDS','PPIACO'].includes(id)?70:30;
+  assert.ok(now-Date.parse(last[0])<=limit*DAY,id+' stale observation');
+  assert.equal(meta?.observationDate,last[0]);assert.ok(meta?.source?.startsWith('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id+'&'),id+' provenance');
+  if(['M2SL','CPIAUCSL'].includes(id))assert.ok(rows.some(r=>r[0].slice(0,7)===String(+last[0].slice(0,4)-1)+last[0].slice(4,7)&&r[1]>0),'missing annual base '+id);
+ }
+ console.log('FRED_SNAPSHOT_CHECK',JSON.stringify({required:ids.length,available:Object.keys(j.series).length,missing:j.missing||{},retrievedAt:j.updatedAt}));
+}
 async function macro(){
+ verifyMacroSnapshot(snapshot('macro-us.json'));
  const results=await Promise.allSettled(['M2SL','CPIAUCSL'].map(async id=>{
- const x=await get('https://m2liquidity.js2ptr5kdt.workers.dev/macro/'+id);
- const rows=Array.isArray(x.data)?x.data:x.data[id]||x.data.series?.[id]||x.data.observations;
- assert.ok(Array.isArray(rows)&&rows.length>0,id+' missing in Worker route');
- return {id,cors:x.cors,rows:rows.length};
+  const x=await get('https://m2liquidity.js2ptr5kdt.workers.dev/macro/'+id);
+  const rows=Array.isArray(x.data)?x.data:x.data[id]||x.data.series?.[id]||x.data.observations;
+  assert.ok(Array.isArray(rows)&&rows.length>0,id+' missing in Worker route');
+  return {id,cors:x.cors,rows:rows.length};
  }));
- console.log('MACRO_ROUTE_CHECK',JSON.stringify(results.map(x=>x.status==='fulfilled'?x.value:String(x.reason))));
- assert.ok(results.every(x=>x.status==='fulfilled'),'macro routes not usable');
+ console.log('LEGACY_MACRO_ROUTE_DIAGNOSTIC',JSON.stringify(results.map(x=>x.status==='fulfilled'?x.value:String(x.reason))));
+ if(results.some(x=>x.status==='rejected'))console.log('LEGACY_MACRO_FAILED: candidate uses validated FRED snapshot; old worker remains unrepaired');
+}
+function verifyNewsSnapshot(j,now=Date.now()){
+ const stamp=Date.parse(j.retrievedAt);assert.ok(Number.isFinite(stamp)&&stamp<=now&&now-stamp<=6*3600000,'RSS snapshot stale or future');
+ assert.ok(Array.isArray(j.items)&&j.items.some(x=>x.provider==='RSS'&&typeof x.title==='string'&&x.title.length&&/^https:\/\//.test(x.url)&&Number.isFinite(Date.parse(x.publishedAt))&&Date.parse(x.publishedAt)<=now&&now-Date.parse(x.publishedAt)<72*3600000),'no usable recent RSS');
+ assert.ok(Object.values(j.sources||{}).some(x=>x.ok&&x.items>0),'no confirmed RSS source');
+ console.log('RSS_SNAPSHOT_CHECK',JSON.stringify({items:j.items.length,sources:j.sources,retrievedAt:j.retrievedAt}));
 }
 async function news(){
+ verifyNewsSnapshot(snapshot('market-news.json'));
+ try{
  const q=encodeURIComponent('(bitcoin OR cryptocurrency) (Fed OR ETF OR tariff OR regulation OR liquidation)');
  const x=await get('https://api.gdeltproject.org/api/v2/doc/doc?query='+q+'&mode=artlist&format=json&maxrecords=15&timespan=24h&sort=datedesc',30000);
  assert.ok(Array.isArray(x.data.articles));console.log('NEWS_CHECK',JSON.stringify({provider:'GDELT, not X',count:x.data.articles.length,cors:x.cors}));
+ }catch(e){console.log('GDELT_FAILED_RSS_AVAILABLE',String(e));}
 }
 const results=await Promise.allSettled([price().then(model),macro(),news()]);
 console.log('RELEASE_CHECKS',JSON.stringify(results.map((x,i)=>({check:['market-model','macro','news'][i],status:x.status,detail:x.status==='rejected'?String(x.reason):null}))));
@@ -120,4 +146,4 @@ const deriv=await Promise.allSettled(['funding-rate?instId=BTC-USDT-SWAP','open-
  return {path,cors:x.cors,value,observedAt:new Date(+row.ts).toISOString()};
 }));
 console.log('OKX_PUBLIC_CHECK',JSON.stringify(deriv.map(x=>x.status==='fulfilled'?x.value:String(x.reason))));
-assert.ok(releasePassed&&deriv.every(x=>x.status==='fulfilled'),'One or more external checks failed; do not promote');
+assert.ok(releasePassed&&deriv.every(x=>x.status==='fulfilled'),'Candidate data or model checks failed; do not promote');
