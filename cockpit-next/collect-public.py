@@ -20,7 +20,7 @@ def download(url):
 ids=['M2SL','CPIAUCSL','PCEPI','FEDFUNDS','PPIACO','WALCL','WTREGEN','RRPONTSYD','DGS2','DGS10','DEXUSEU','DTWEXBGS']
 monthly=set(ids[:5])
 def fred(id):
-    url='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id+'&cosd='+(now.date()-dt.timedelta(days=400)).isoformat()
+    url='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id+'&cosd='+(now.date()-dt.timedelta(days=800)).isoformat()
     # Same URL, Origin and Node fetch transport as the successful live CI test.
     js="""const r=await fetch(process.argv[1],{headers:{Origin:'https://crystal-ball-btc-v72.pages.dev'},signal:AbortSignal.timeout(25000)});if(!r.ok)throw Error('FRED HTTP '+r.status);process.stdout.write(await r.text());"""
     raw=subprocess.check_output(['node','--input-type=module','-e',js,url],timeout=30)
