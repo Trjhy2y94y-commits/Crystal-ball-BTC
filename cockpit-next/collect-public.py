@@ -19,6 +19,8 @@ def download(url):
             time.sleep(2)
 ids=['M2SL','CPIAUCSL','PCEPI','FEDFUNDS','PPIACO','WALCL','WTREGEN','RRPONTSYD','DGS2','DGS10','DEXUSEU','DTWEXBGS']
 monthly=set(ids[:5])
+# PCE may lag the official publication calendar; never present stale PCE as current.
+required=set(ids)-{'PCEPI'}
 def fred(id):
     url='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id+'&cosd='+(now.date()-dt.timedelta(days=800)).isoformat()
     # Same URL, Origin and Node fetch transport as the successful live CI test.
@@ -74,14 +76,14 @@ with ThreadPoolExecutor(max_workers=4) as macro_pool, ThreadPoolExecutor(max_wor
                 k,rows=v;items.extend(rows);status[k]={'ok':True,'items':len(rows)}
         except Exception as e:status[label]={'ok':False,'error':str(e)[:150]}
 print('SOURCE_STATUS '+json.dumps(status,separators=(',',':'),ensure_ascii=False))
-print('PUBLIC_MACRO_SNAPSHOT '+json.dumps({'source':'FRED official CSV','updatedAt':now.isoformat(),'series':series,'units':units},separators=(',',':')))
+print('PUBLIC_MACRO_SNAPSHOT '+json.dumps({'source':'FRED official CSV','updatedAt':now.isoformat(),'series':series,'units':units,'missing':{k:status[k] for k in ids if k not in series}},separators=(',',':')))
 print('PUBLIC_NEWS_SNAPSHOT '+json.dumps({'retrievedAt':now.isoformat(),'items':sorted(items,key=lambda a:a['publishedAt'],reverse=True)[:30],'sources':{k:v for k,v in status.items() if k in feeds}},separators=(',',':'),ensure_ascii=False))
 parser=argparse.ArgumentParser();parser.add_argument('--output-dir',type=pathlib.Path);args=parser.parse_args()
 if args.output_dir:
     args.output_dir.mkdir(parents=True,exist_ok=True)
     snapshots={'macro-us.json':{'source':'FRED official CSV','updatedAt':now.isoformat(),'series':series,'units':units},'market-news.json':{'retrievedAt':now.isoformat(),'items':sorted(items,key=lambda a:a['publishedAt'],reverse=True)[:30],'sources':{k:v for k,v in status.items() if k in feeds}}}
     for name,payload in snapshots.items():
-        if name=='macro-us.json' and not all(k in series for k in ids):continue
+        if name=='macro-us.json' and not required.issubset(series):continue
         if name=='market-news.json' and not items:continue
         target=args.output_dir/name;tmp=target.with_suffix('.tmp');tmp.write_text(json.dumps(payload,ensure_ascii=False),encoding='utf-8');os.replace(tmp,target)
 
