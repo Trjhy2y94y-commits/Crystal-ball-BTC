@@ -7,6 +7,12 @@ assert.equal(scripts.length,2);
 for(const s of scripts)new vm.Script(s);
 const context=vm.createContext({});vm.runInContext(scripts[0],context);
 const engine=context.CrystalEngine;assert.ok(engine);
+const {parseVintageCSV,macroChallenger}=await import('./macro-challenger.mjs');
+const vintageFixture='observation_date,M2SL_20250110\n2023-12-01,100\n2024-12-01,105\n2025-02-01,900';
+assert.equal(parseVintageCSV(vintageFixture,'M2SL',['2025-01-10'])[0].observation,'2024-12-01');
+assert.throws(()=>parseVintageCSV(vintageFixture,'M2SL',['2024-01-10']),/header mismatch/);
+console.log('ALFRED_VINTAGE_CAUSALITY_PASS');
+
 assert.equal(typeof engine.sentimentChallenger,'function');
 const testCut=Date.UTC(2025,0,10),testSent=engine.sentimentSeries([{timestamp:String((testCut-86400000)/1000),value:'20'},{timestamp:String((testCut+86400000)/1000),value:'90'}],testCut+86400000);
 assert.equal(engine.sentimentAt(testSent,testCut),.2);
@@ -48,6 +54,10 @@ async function model(spot){
  console.log('SENTIMENT_CHALLENGER_AUDIT',JSON.stringify({status:audit.status,...audit.audit,latest:audit.latest,cors:sent.cors}));
  assert.ok(audit.audit.n>=100,'insufficient paired sentiment evaluation');
 } catch(e){console.log('SENTIMENT_CHALLENGER_UNVERIFIED',String(e));}
+ try {
+ const audit=await macroChallenger(rows,engine);
+ console.log('ALFRED_MACRO_CHALLENGER_AUDIT',JSON.stringify(audit));
+} catch(e){console.log('ALFRED_MACRO_CHALLENGER_UNVERIFIED',String(e));}
  console.log('ACTUAL_MODEL_AUDIT',JSON.stringify({history:rows.length,start:new Date(rows[0].t),last:new Date(rows.at(-1).t),cors:[...cors],daily:f.calibration,confluences:f.confluences}));
  assert.ok(f.calibration.n>=100);
  assert.ok(f.calibration.brier<=f.calibration.baseline,'technical model does not beat unconditional historical reference');
