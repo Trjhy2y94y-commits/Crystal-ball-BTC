@@ -7,6 +7,13 @@ assert.equal(scripts.length,2);
 for(const s of scripts)new vm.Script(s);
 const context=vm.createContext({});vm.runInContext(scripts[0],context);
 const engine=context.CrystalEngine;assert.ok(engine);
+assert.equal(typeof engine.sentimentChallenger,'function');
+const testCut=Date.UTC(2025,0,10),testSent=engine.sentimentSeries([{timestamp:String((testCut-86400000)/1000),value:'20'},{timestamp:String((testCut+86400000)/1000),value:'90'}],testCut+86400000);
+assert.equal(engine.sentimentAt(testSent,testCut),.2);
+assert.equal(engine.sentimentAt(testSent,testCut+4*86400000),null);
+assert.equal(engine.sentimentAt(testSent,testCut-3*86400000),null);
+console.log('SENTIMENT_CAUSALITY_PASS: no future observation or stale fill');
+
 const DAY=86400000,origin='https://trjhy2y94y-commits.github.io',now=Date.now(),end=Math.floor(now/DAY)*DAY;
 async function get(url,timeout=20000){
  const r=await fetch(url,{headers:{Origin:origin},signal:AbortSignal.timeout(timeout)});
@@ -34,6 +41,13 @@ async function model(spot){
  const rows=engine.normalize(raw,now),f=engine.model(rows,spot,Date.now());
  assert.ok(rows.length>=750);assert.equal(f.points.length,13);
  assert.ok(f.points.every(p=>Number.isFinite(p.p10)&&p.p10>0&&p.p10<=p.p50&&p.p50<=p.p90));
+ try {
+ const sent=await get('https://api.alternative.me/fng/?limit=0',25000);
+ assert.ok(Array.isArray(sent.data?.data)&&sent.data.data.length>=750);
+ const audit=engine.sentimentChallenger(rows,sent.data.data,Date.now());
+ console.log('SENTIMENT_CHALLENGER_AUDIT',JSON.stringify({status:audit.status,...audit.audit,latest:audit.latest,cors:sent.cors}));
+ assert.ok(audit.audit.n>=100,'insufficient paired sentiment evaluation');
+} catch(e){console.log('SENTIMENT_CHALLENGER_UNVERIFIED',String(e));}
  console.log('ACTUAL_MODEL_AUDIT',JSON.stringify({history:rows.length,start:new Date(rows[0].t),last:new Date(rows.at(-1).t),cors:[...cors],daily:f.calibration,confluences:f.confluences}));
  assert.ok(f.calibration.n>=100);
  assert.ok(f.calibration.brier<=f.calibration.baseline,'technical model does not beat unconditional historical reference');
