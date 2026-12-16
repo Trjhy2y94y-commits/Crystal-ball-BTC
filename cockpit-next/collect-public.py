@@ -19,8 +19,10 @@ def download(url):
             time.sleep(2)
 ids=['M2SL','CPIAUCSL','PCEPI','FEDFUNDS','PPIACO','WALCL','WTREGEN','RRPONTSYD','DGS2','DGS10','DEXUSEU','DTWEXBGS']
 monthly=set(ids[:5])
+market_ids=['SP500','NASDAQCOM','DCOILWTICO','DCOILBRENTEU','VIXCLS']
+ids+=market_ids
 # PCE may lag the official publication calendar; never present stale PCE as current.
-required=set(ids)-{'PCEPI'}
+required=set(ids)-{'PCEPI',*market_ids}
 def fred(id):
     url='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id+'&cosd='+(now.date()-dt.timedelta(days=800)).isoformat()
     # Same URL, Origin and Node fetch transport as the successful live CI test.
