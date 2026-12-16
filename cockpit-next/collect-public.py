@@ -87,4 +87,4 @@ if args.output_dir:
         if name=='market-news.json' and not items:continue
         target=args.output_dir/name;tmp=target.with_suffix('.tmp');tmp.write_text(json.dumps(payload,ensure_ascii=False),encoding='utf-8');os.replace(tmp,target)
 
-if not all(k in series for k in ids) or not items:raise SystemExit(1)
+if not required.issubset(series) or not items:raise SystemExit(1)
