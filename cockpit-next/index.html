@@ -139,7 +139,7 @@ async function refreshMacro(){
  const box=$('#liveMacro'),entries=[['M2 US (M2SL)','M2SL',true],['Global M2',null,false],['CPI US','CPIAUCSL',true],['Fed (effectif)','FEDFUNDS',false]];
  const now=Date.now();
  try{
-  const snap=await request('../data/macro-us.json');
+  const snap=await request('/api/crystal/macro').catch(()=>request('../data/macro-us.json'));
   const stamp=Date.parse(snap?.updatedAt);
   if(snap?.source!=='FRED official CSV'||!Number.isFinite(stamp)||stamp>now||now-stamp>4*dayms)throw Error('FRED snapshot absent ou périmé');
   macroSnapshot=snap;
@@ -166,7 +166,7 @@ async function refreshNews(){
  if(newsBusy||document.hidden||Date.now()<newsNext)return;newsBusy=true;const now=Date.now();
  try{
  const q=encodeURIComponent('(bitcoin OR cryptocurrency OR crypto) (Fed OR ETF OR tariff OR regulation OR liquidation OR quantum OR cryptography OR encryption OR Cloudflare OR secp256k1 OR hack OR exploit OR sanctions)');
- const results=await Promise.allSettled([request('https://api.gdeltproject.org/api/v2/doc/doc?query='+q+'&mode=artlist&format=json&maxrecords=30&timespan=24h&sort=datedesc',25000),rss('https://www.federalreserve.gov/feeds/press_monetary.xml','Fed'),rss('https://blog.cloudflare.com/rss/','Cloudflare'),rss('https://www.sec.gov/news/pressreleases.rss','SEC'),request('../data/market-news.json')]);
+ const results=await Promise.allSettled([request('https://api.gdeltproject.org/api/v2/doc/doc?query='+q+'&mode=artlist&format=json&maxrecords=30&timespan=24h&sort=datedesc',25000),rss('https://www.federalreserve.gov/feeds/press_monetary.xml','Fed'),rss('https://blog.cloudflare.com/rss/','Cloudflare'),rss('https://www.sec.gov/news/pressreleases.rss','SEC'),request('/api/crystal/news').catch(()=>request('../data/market-news.json'))]);
  const all=[];let ok=0;for(let i=0;i<results.length;i++){const a=results[i];if(a.status!=='fulfilled')continue;let list=i===0?a.value.articles:i===4?a.value.items:a.value;if(!Array.isArray(list))continue;if(i===4&&(!Number.isFinite(Date.parse(a.value.retrievedAt))||Date.now()-Date.parse(a.value.retrievedAt)>6*3600000))continue;ok++;for(const row of list){const n=normalizeNews(row,i===0?'GDELT':i===4?String(row.provider||'RSS'):'RSS',now);if(n&&(i===0||n.topics.length))all.push(n)}}
  pressNews=all;pressState=ok?'Presse · '+ok+' source(s) accessible(s)':'Presse indisponible';newsNext=Date.now()+(results[0].status==='rejected'?600000:300000);mergeNews();
  }catch(e){pressNews=[];pressState='Presse indisponible';newsNext=Date.now()+600000;mergeNews();}finally{newsBusy=false}
