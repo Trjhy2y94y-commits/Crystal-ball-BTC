@@ -13,13 +13,34 @@ const decode=s=>s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1').replace(/<[^>]*>/g
 export function parseRss(s,source,now){const out=[];for(const m of s.matchAll(/<(item|entry)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi)){const x=m[2],tag=n=>decode(x.match(new RegExp('<'+n+'(?:\\s[^>]*)?>([\\s\\S]*?)<\\/'+n+'>','i'))?.[1]||''),title=tag('title'),url=tag('link')||decode(x.match(/<link[^>]+href=["']([^"']+)["']/i)?.[1]||''),t=Date.parse(tag('pubDate')||tag('published')||tag('updated')||tag('dc:date'));if(title&&/^https:\/\//.test(url)&&Number.isFinite(t)&&t<=now&&now-t<=7*DAY)out.push({title:title.slice(0,400),url,publishedAt:new Date(t).toISOString(),source,provider:'RSS'});}return out.sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)).slice(0,12);}
 export async function collect(kind,now,fetcher=fetch){if(kind==='macro'){const series={},units={},missing={};for(let i=0;i<ids.length;i+=5){await Promise.all(ids.slice(i,i+5).map(async id=>{try{const url='https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id+'&cosd='+iso(now-800*DAY),a=parseFred(await download(url,fetcher),id,now);series[id]=a;units[id]={source:url,observationDate:a.at(-1)[0],publicationDate:null,retrievalMode:'Cloudflare read-through'};}catch(e){missing[id]={ok:false,error:String(e).slice(0,120)}}}));}if(!required.every(id=>series[id]))throw Error('required FRED source unavailable');return {source:'FRED official CSV',updatedAt:new Date(now).toISOString(),series,units,missing};}
 const sources={},items=[];await Promise.all(Object.entries(feeds).map(async ([name,url])=>{try{const a=parseRss(await download(url,fetcher),name,now);sources[name]={ok:true,items:a.length};items.push(...a)}catch(e){sources[name]={ok:false,error:String(e).slice(0,120)}}}));if(!items.some(x=>now-Date.parse(x.publishedAt)<=3*DAY))throw Error('no recent RSS');return {retrievedAt:new Date(now).toISOString(),sources,items:items.sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)).slice(0,30)};}
-export function createHandler({fetcher=fetch,cacheProvider=()=>caches.default,clock=()=>Date.now()}={}){return {async fetch(request,env,ctx){const url=new URL(request.url),kind=url.pathname==='/data/macro-us.json'?'macro':url.pathname==='/data/market-news.json'?'news':null;if(!kind||request.method!=='GET')return env.ASSETS.fetch(request);
-const cache=cacheProvider(),key=new Request(url.origin+'/__crystal_refresh_cache/'+kind),retry=new Request(url.origin+'/__crystal_refresh_retry/'+kind),now=clock(),ttl=kind==='macro'?6*HOUR:30*60000,stamp=j=>Date.parse(kind==='macro'?j?.updatedAt:j?.retrievedAt);
-let stored=null,source='static';try{const hit=await cache.match(key);if(hit){stored=await hit.json();source='edge-cache'}}catch{}
-if(!stored){try{const staticRes=await env.ASSETS.fetch(request);if(staticRes.ok)stored=await staticRes.json()}catch{}}
-const t=stamp(stored);if(!Number.isFinite(t)||t>now||now-t>=ttl){let blocked=false;try{blocked=!!await cache.match(retry)}catch{}if(!blocked&&!pending.has(key.url)){
-const refresh=(async()=>{try{await cache.put(retry,new Response('attempt',{headers:{'Cache-Control':'public, max-age=900'}}));const j=await collect(kind,clock(),fetcher);await cache.put(key,new Response(JSON.stringify(j),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=604800'}}));return j;}catch(e){console.warn('CRYSTAL_REFRESH_FAILED',kind,String(e));return null;}finally{pending.delete(key.url)}})();pending.set(key.url,refresh);ctx.waitUntil(refresh);}
-}
-if(!stored)return json({error:'snapshot unavailable; refresh requested'},{'X-Crystal-Refresh':'unavailable'});
-return json(stored,{'X-Crystal-Refresh':source,'X-Crystal-Retrieved-At':Number.isFinite(t)?new Date(t).toISOString():'unknown'});}}}
+// API paths never collide with bundled static assets. Health proves execution independently.
+export function createHandler({fetcher=fetch,cacheProvider=()=>caches.default,clock=()=>Date.now()}={}){return {async fetch(request,env,ctx){
+ const url=new URL(request.url),now=clock(),health=url.pathname==='/api/crystal/health',kind=({'/api/crystal/macro':'macro','/api/crystal/news':'news','/data/macro-us.json':'macro','/data/market-news.json':'news'})[url.pathname];
+ if(request.method!=='GET'||(!kind&&!health))return env.ASSETS.fetch(request);
+ const cache=cacheProvider(),version='crystal-refresh-v2',headers={'X-Crystal-Worker':version};
+ const keyFor=(k,part)=>new Request(url.origin+'/__crystal_refresh_v2/'+k+'/'+part);
+ async function cached(k,part){try{const hit=await cache.match(keyFor(k,part));return hit?await hit.json():null}catch{return null}}
+ async function put(k,part,value,seconds){await cache.put(keyFor(k,part),new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age='+seconds}}))}
+ if(health){return json({worker:version,checkedAt:new Date(now).toISOString(),mode:'request-driven',macro:await cached('macro','attempt'),news:await cached('news','attempt')},headers)}
+ const ttl=kind==='macro'?6*HOUR:30*60000,stamp=j=>Date.parse(kind==='macro'?j?.updatedAt:j?.retrievedAt);
+ let stored=await cached(kind,'data'),source=stored?'edge-cache':'static';
+ if(!stored){try{const asset=new URL(kind==='macro'?'/data/macro-us.json':'/data/market-news.json',url.origin);const r=await env.ASSETS.fetch(new Request(asset));if(r.ok)stored=await r.json()}catch{}}
+ let attempt=await cached(kind,'attempt'),t=stamp(stored),stale=!Number.isFinite(t)||t>now||now-t>=ttl;
+ const lock=keyFor(kind,'data').url;
+ if(stale&&(!attempt||now-Date.parse(attempt.at)>=900000)&&!pending.has(lock)){
+  const startedAt=new Date(now).toISOString();attempt={at:startedAt,status:'running'};
+  const refresh=(async()=>{try{
+   // Cache failures must not prevent upstream retrieval; the diagnostic records both.
+   try{await put(kind,'attempt',attempt,900)}catch(e){console.warn('CRYSTAL_CACHE_WRITE_FAILED',kind,String(e))}
+   const j=await collect(kind,clock(),fetcher);
+   await put(kind,'data',j,604800);
+   await put(kind,'attempt',{at:startedAt,finishedAt:new Date(clock()).toISOString(),status:'success',retrievedAt:new Date(stamp(j)).toISOString()},900);
+   return j;
+  }catch(e){const failure={at:startedAt,finishedAt:new Date(clock()).toISOString(),status:'failed',error:String(e).slice(0,250)};try{await put(kind,'attempt',failure,900)}catch{}console.warn('CRYSTAL_REFRESH_FAILED',kind,String(e));return null}finally{pending.delete(lock)}})();
+  pending.set(lock,refresh);ctx.waitUntil(refresh);
+ }
+ const outHeaders={...headers,'X-Crystal-Refresh':source,'X-Crystal-Refresh-State':stale?(attempt?.status||'pending'):'fresh','X-Crystal-Retrieved-At':Number.isFinite(t)?new Date(t).toISOString():'unknown'};
+ if(!stored)return new Response(JSON.stringify({error:'snapshot unavailable; refresh requested'}),{status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store',...outHeaders}});
+ return json(stored,outHeaders);
+ }}}
 export default createHandler();
