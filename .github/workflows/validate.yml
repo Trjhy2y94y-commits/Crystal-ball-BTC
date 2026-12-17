@@ -145,7 +145,7 @@ jobs:
           PY
 
   mobile-smoke:
-    needs: validate
+    # Run UI checks independently even when external API checks fail.
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -234,13 +234,24 @@ jobs:
               for tab, view in [("home", "vHome"), ("chart", "vChart"), ("cal", "vCal"), ("jarvis", "vJarvis"), ("stats", "vStats")]:
                   page.locator(f'.tabbar button[data-tab="{tab}"]').click()
                   page.wait_for_timeout(350)
-                  instrument = page.locator(f"#{view} .cb-reactor" if tab == "home" else f"#{view} .cb-motion-rig")
+                  if tab == "home":
+                      instrument = page.locator("#vHome .hq-orbit")
+                      scene = page.locator("#vHome canvas.v70-reactor")
+                  else:
+                      instrument = page.locator(f"#{view} .cb-motion-rig")
+                      scene = page.locator(f"#{view} canvas.cb-scene")
                   assert instrument.is_visible(), f"Animated instrument hidden: {tab}"
-                  scene = page.locator(f"#{view} canvas.cb-scene")
-                  assert scene.is_visible(), f"Holographic scene hidden: {tab}"
-                  assert scene.evaluate("c => c.width > 0 && c.height > 0 && c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i) => i%4===3 && v>0)"), f"Scene did not draw: {tab}"
-
-                  assert instrument.evaluate("el => el.getAnimations({subtree:true}).some(a => a.playState === 'running')"), f"No running animation: {tab}"
+                  scene.wait_for(state="visible", timeout=10000)
+                  page.wait_for_function(
+                      """sel => {const c=document.querySelector(sel);return !!c && c.width>0 && c.height>0 && c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i)=>i%4===3&&v>0)}""",
+                      arg="#vHome canvas.v70-reactor" if tab=="home" else f"#{view} canvas.cb-scene",
+                      timeout=10000
+                  )
+                  if tab == "home":
+                      before = scene.evaluate("c => c.toDataURL()")
+                      page.wait_for_function("before => document.querySelector('#vHome canvas.v70-reactor').toDataURL() !== before", arg=before, timeout=10000)
+                  else:
+                      assert instrument.evaluate("el => el.getAnimations({subtree:true}).some(a => a.playState === 'running')"), f"No running animation: {tab}"
                   assert page.locator(f"#{view}").evaluate("el => el.getBoundingClientRect().right <= innerWidth + 1"), f"View exceeds viewport: {tab}"
                   page.screenshot(path=f"artifacts/iphone-{tab}.png")
 
@@ -258,6 +269,39 @@ jobs:
                   raise AssertionError("Uncaught JavaScript errors: " + " | ".join(errors))
               print(json.dumps({"result":"passed","dimensions":dimensions,"uncaughtErrors":errors}))
               browser.close()
+          PY
+      - name: Validate candidate cockpit on mobile with recorded FRED snapshots
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              browser=p.chromium.launch()
+              ctx=browser.new_context(viewport={"width":844,"height":390},device_scale_factor=2,is_mobile=True,has_touch=True)
+              page=ctx.new_page()
+              errors=[]
+              page.on("pageerror",lambda e: errors.append(str(e)))
+              page.goto("http://127.0.0.1:4173/cockpit-next/",wait_until="domcontentloaded")
+              page.wait_for_function("""() => {const t=document.querySelector('#liveMacro')?.textContent||'';return t.includes('% a/a')&&t.includes('Fed (effectif)')}""",timeout=30000)
+              page.locator('.hot[data-go="macro"]').click()
+              details=page.locator("#macroDetails")
+              assert details.is_visible()
+              for label in ["M2 US","CPI","Fed effectif","S&P 500","Nasdaq","WTI","Brent","VIX"]:
+                  row=details.locator(".item").filter(has_text=label).first
+                  assert row.count() and "FRED · observation" in row.inner_text(),label
+              page.screenshot(path="artifacts/iphone-candidate-macro.png")
+              page.locator("#close").click()
+              page.locator('.nav5 button[data-tab="analysis"]').click()
+              assert page.locator("#techDetails").is_visible()
+              page.locator("#close").click()
+              page.locator('.nav5 button[data-tab="cypher"]').click()
+              page.locator("#mcDemo").click()
+              assert page.locator("#mcMonth").is_visible()
+              page.locator("#mcMonth").evaluate("e => {e.value=4;e.dispatchEvent(new Event('input',{bubbles:true}))}")
+              assert page.locator("#mcDate").inner_text()
+              page.screenshot(path="artifacts/iphone-candidate-cypher-demo.png")
+              assert not errors,errors
+              browser.close()
+              print("CANDIDATE_MOBILE_PASS: FRED snapshot rendering and demo slider UI; not a live forecast validation")
           PY
       - name: Upload iPhone emulation screenshot
         if: always()

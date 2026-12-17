@@ -1,4 +1,4 @@
-const CACHE = "cristal-btc-v87-build-badge";
+const CACHE = "cristal-btc-v87-macro-validation-20261208";
 const SHELL = [
   "./",
   "./index.html",
@@ -8,6 +8,8 @@ const SHELL = [
   "./apple-touch-icon.png",
   "./favicon.png",
   "./jarvis-reactive-core.js",
+  "./jarvis-voice-launch.js?v=1",
+  "./cockpit-parallax.js?v=1",
   "./macro-source-health.js?v=2",
   "./global-m2-adapter.js?v=1",
   "./macro-regime-engine.js?v=1",
@@ -22,8 +24,7 @@ const SHELL = [
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL.map(path => new Request(path, {cache:"reload"})))));
-  self.skipWaiting();
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL.map(path => new Request(path, {cache:"reload"})))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -38,6 +39,9 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  // Financial datasets must never be served by the cache-first shell.
+  const dataPath = new URL("./data/", self.registration.scope).pathname;
+  if (url.pathname.startsWith(dataPath) || (request.mode !== "navigate" && request.cache === "no-store")) return;
 
   /* Navigation : réseau d'abord pour recevoir les nouvelles versions.
      En cas de coupure, retour à la dernière page mise en cache. */

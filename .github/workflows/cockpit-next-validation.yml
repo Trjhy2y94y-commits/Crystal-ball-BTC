@@ -1,0 +1,72 @@
+name: Crystal Cockpit Next — live release checks
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cockpit-next/**'
+      - '.github/workflows/cockpit-next-validation.yml'
+permissions:
+  contents: read
+jobs:
+  public-data-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch and validate public macro and press snapshots
+        run: python3 cockpit-next/collect-public.py --output-dir data
+      - name: Preserve verified snapshots for release review
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-public-snapshots
+          path: |
+            data/macro-us.json
+            data/market-news.json
+      - name: Test Pages automatic refresh and cache behavior
+        run: node --test cockpit-next/pages-worker.test.mjs
+      - name: Assemble isolated Cloudflare Pages preview
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil, json
+          root=Path('preview-static'); root.mkdir(exist_ok=True)
+          html=Path('cockpit-next/index.html').read_text(encoding='utf-8')
+          html=html.replace('../data/', './data/')
+          (root/'index.html').write_text(html,encoding='utf-8')
+          shutil.copyfile('cockpit-next/pages-worker.mjs',root/'_worker.js')
+          (root/'_routes.json').write_text(json.dumps({'version':1,'include':['/api/crystal/*','/data/macro-us.json','/data/market-news.json'],'exclude':[]}),encoding='utf-8')
+          (root/'data').mkdir(exist_ok=True)
+          for name in ('macro-us.json','market-news.json'):
+              shutil.copyfile(Path('data')/name,root/'data'/name)
+          (root/'PREVIEW.json').write_text(json.dumps({'channel':'preview','productionValidated':False,'xConnected':False,'refreshMode':'request-driven edge cache; not scheduled','workerVersion':'crystal-refresh-v2'}),encoding='utf-8')
+          PY
+      - name: Upload isolated Cloudflare Pages preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: crystal-ball-cloudflare-preview
+          path: preview-static/
+          if-no-files-found: error
+      - name: Validate real OHLCV model and independent sources
+        if: always()
+        run: node cockpit-next/release-check.mjs
+  production-refresh-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Read public Cloudflare production snapshots without deployment
+        run: |
+          set -o pipefail
+          node cockpit-next/production-refresh-probe.mjs | tee production-refresh-report.log
+      - name: Preserve production probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-refresh-probe
+          path: production-refresh-report.log
