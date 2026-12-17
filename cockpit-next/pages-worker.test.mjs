@@ -9,12 +9,13 @@ const rss='<rss><channel><item><title>Fed &amp; rates</title><link>https://examp
 assert.equal(parseRss(rss,'Fed',now)[0].title,'Fed & rates');
 const handler=createHandler({clock:()=>now,cacheProvider:()=>cache,fetcher:async url=>{calls++;return new Response(url.includes('fredgraph')?fixture(new URL(url).searchParams.get('id')):rss)}});
 const tasks=[],ctx={waitUntil:p=>tasks.push(p)},old='2026-12-15T00:00:00Z',env={ASSETS:{fetch:async r=>new Response(JSON.stringify(r.url.includes('macro')?{updatedAt:old}:{retrievedAt:old}))}};
-const macro=new Request('https://example.pages.dev/data/macro-us.json'),news=new Request('https://example.pages.dev/data/market-news.json');
+const macro=new Request('https://example.pages.dev/api/crystal/macro'),news=new Request('https://example.pages.dev/api/crystal/news');
 let r=await handler.fetch(macro,env,ctx);assert.equal((await r.json()).updatedAt,old);
 await Promise.all(tasks.splice(0));
 r=await handler.fetch(macro,env,ctx);const j=await r.json();assert.equal(j.updatedAt,new Date(now).toISOString());assert.equal(Object.keys(j.series).length,17);assert.equal(r.headers.get('X-Crystal-Refresh'),'edge-cache');const before=calls;
 await handler.fetch(macro,env,ctx);assert.equal(calls,before);
 await handler.fetch(news,env,ctx);await Promise.all(tasks.splice(0));r=await handler.fetch(news,env,ctx);assert.equal((await r.json()).retrievedAt,new Date(now).toISOString());
 assert.equal(tasks.length,0);
+const health=await handler.fetch(new Request('https://example.pages.dev/api/crystal/health'),env,ctx);assert.equal(health.headers.get('X-Crystal-Worker'),'crystal-refresh-v2');const diagnostic=await health.json();assert.equal(diagnostic.macro.status,'success');assert.equal(diagnostic.news.status,'success');
 await handler.fetch(new Request('https://example.pages.dev/'),env,ctx);assert.equal(tasks.length,0);
 console.log('PAGES_REFRESH_TEST_PASS: static fallback, background refresh, cache reuse, timestamps, route isolation; synthetic sources only');
